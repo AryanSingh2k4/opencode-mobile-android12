@@ -74,6 +74,7 @@ import ai.opencode.server.model.OpenCodeOutgoingAttachment
 import ai.opencode.server.model.OpenCodePendingInput
 import ai.opencode.server.model.OpenCodePendingRequests
 import ai.opencode.server.model.OpenCodePermissionReply
+import ai.opencode.server.model.OpenCodePermissionRequest
 import ai.opencode.server.model.OpenCodeProject
 import ai.opencode.server.model.OpenCodeRunError
 import ai.opencode.server.model.OpenCodeSession
@@ -150,6 +151,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val readsOnView: Boolean = true,
         /** Whether a pending-request snapshot has arrived for this screen yet. */
         val hasLoadedPendingRequests: Boolean = false,
+        val autoAcceptAttempts: Map<String, AutoAcceptAttempt> = emptyMap(),
         val viewedIdle: Map<String, Long> = emptyMap(),
         /** Null while drafting a new session; set once the first message creates it. */
         val session: OpenCodeSession? = null,
@@ -271,6 +273,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val composerAttachments: ComposerAttachmentsFeature.State = ComposerAttachmentsFeature.State(),
         /** Bumped when something asks for the keyboard in this composer. */
         val composerFocusRequest: Int = 0,
+        val quoteCommentRequest: String? = null,
         /** A Send Later share the composer took while empty. */
         val sharedSend: SharedComposerDraft.Send? = null,
         /** The IDs the shared send goes under. */
@@ -322,6 +325,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val voiceModelsByServer: Shared<Map<String, ServerVoiceModelsAnswer>> = shared(VoiceSharedKeys.voiceModelsByServer),
         val uploadUnsupportedServerIDs: Shared<Set<String>> = shared(SharedKeys.uploadUnsupportedServerIDs),
         val returnKeySends: Shared<Boolean> = shared(SharedKeys.returnKeySends),
+        val sendVoiceAsAudio: Shared<Boolean> = shared(SharedKeys.sendVoiceAsAudio),
         /**
          * Plain optional, not `@Presents`: the Session sheet's state outlives the sheet so the
          * header's `…` menu can run its actions without opening it, and in-flight fork/export work
@@ -504,7 +508,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
                 isLoading = false,
                 // A draft has no history to page; the flag stays true once created.
                 earlierHistory = EarlierHistory.Exhausted,
-                // The model comes with the catalog and the agents (`draftDefaultModel`).
+                // The model comes with the catalog and the agents (`agentDefaultModel`).
             )
 
             internal fun shellToolStatuses(items: List<OpenCodeTranscriptItem>): Map<String, OpenCodeToolCall.Status> {
@@ -615,7 +619,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** Home: what's on screen changed; a link tap still waiting here opens nothing. */
         data object VisibleScreenChanged : Action
         /** A send asked for earlier, once its last words or uploads landed. */
-        data class DeferredSendReady(val delivery: OpenCodeDelivery) : Action
+        data class DeferredSendReady(val delivery: OpenCodeDelivery, val voice: OpenCodeOutgoingAttachment? = null) : Action
         data object InterruptTapped : Action
         /** The server took Stop: [interrupted] is false when nothing was running. */
         data class InterruptAcknowledged(val sessionID: String, val generation: Int, val interrupted: Boolean) : Action
@@ -777,6 +781,11 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** The server staged an undo, redid it, or made it final (any client's). */
         data class RevertChanged(val sessionID: String, val messageID: String?, val committed: Boolean) : Action
         data class PendingRequestsResponse(val sessionID: String, val result: Result<OpenCodePendingRequests>) : Action
+        data class AutoAcceptFailed(
+            val sessionID: String,
+            val permission: OpenCodePermissionRequest,
+            val arrival: RequestArrival = RequestArrival.Waiting,
+        ) : Action
         data class RequestsConnectionChanged(val isAvailable: Boolean) : Action
         data class PendingInputsResponse(val sessionID: String, val inputs: List<OpenCodePendingInput>) : Action
         data class PendingInputsRequested(val sessionID: String) : Action
@@ -882,6 +891,9 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
 
     /** List-level changes Home owns. */
     sealed interface Delegate {
+        /** Home keeps the request alive across session switches. */
+        data class AnswerSideQuestion(val sessionID: String, val question: SideQuestion) : Delegate
+        data class CancelSideQuestion(val id: String) : Delegate
         /** [toolID]: a voice open (`android_voice_open_session`) App authorized; Home navigates only for it. */
         data class OpenSession(val session: OpenCodeSession, val toolID: String? = null) : Delegate
         /** Push a subagent of this session's family over this screen. */
@@ -899,6 +911,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data class OpenDraft(val directory: String?) : Delegate
         data class ToggleRead(val sessionID: String) : Delegate
         data class ToggleMute(val sessionID: String) : Delegate
+        data class ToggleOpenAtLaunch(val sessionID: String) : Delegate
         data class DeleteSession(val sessionID: String) : Delegate
         /** A recording's words for another session's composer, unsent. */
         data class KeepDraft(val target: SharedDraftTarget, val draft: SharedComposerDraft) : Delegate
@@ -957,6 +970,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val currentModel: OpenCodeModelRef?,
         val pendingModel: OpenCodeModelRef?,
         val queuedPicks: Map<String, OpenCodeModelRef>,
+        val agentSelection: AgentSelectionState,
         val context: OpenCodeContextUsage?,
         val movableWorkKey: String?,
         val movedWorkKeys: Set<String>,
@@ -984,6 +998,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data object PromptEcho : CancelID
         data object RequestsRetry : CancelID
         data object RequestsChanged : CancelID
+        data object AutoAccept : CancelID
         data object Freshness : CancelID
         data object Watchdog : CancelID
         data object EarlierHistory : CancelID

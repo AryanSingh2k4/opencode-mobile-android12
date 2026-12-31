@@ -39,6 +39,8 @@ data class OpenCodeClientError(
     val transportException: String? = null,
     /** The request this answered was already settled, or is gone, on the server: trying again can't help. */
     val requestSettled: Boolean = false,
+    /** The `_tag` of a 404's body, such as `PermissionNotFoundError`. */
+    val notFoundTag: String? = null,
 ) : Exception(message) {
 
     /**
@@ -90,24 +92,27 @@ data class OpenCodeClientError(
         val FOLDER_GONE_MESSAGE: String get() = localized(R.string.server_error_folder_gone)
 
         /** A 404 whose body is the server's tagged `LocationNotFoundError`. */
-        fun isLocationMissing(status: Int, body: ByteArray): Boolean {
-            if (status != 404) return false
-            val tag = runCatching {
+        fun isLocationMissing(status: Int, body: ByteArray): Boolean = notFoundTag(status, body) == "LocationNotFoundError"
+
+        internal fun notFoundTag(status: Int, body: ByteArray): String? {
+            if (status != 404) return null
+            return runCatching {
                 ((Json.parseToJsonElement(body.decodeToString()) as? JsonObject)?.get("_tag") as? JsonPrimitive)
                     ?.takeIf { it.isString }?.content
             }.getOrNull()
-            return tag == "LocationNotFoundError"
         }
 
         /**
          * The message of the server's tagged `CommandExecutionError` (why a command failed, such as its usage)
-         * or of a refused provider connect (`InvalidRequestError` of kind `integration_authorization`).
+         * or a specific reason the server refused a prompt or provider connection.
          */
-        fun commandFailureMessage(body: ByteArray): String? {
+        fun requestFailureMessage(body: ByteArray): String? {
             val tagged = runCatching { Json.parseToJsonElement(body.decodeToString()) as? JsonObject }.getOrNull() ?: return null
             val tag = (tagged["_tag"] as? JsonPrimitive)?.content
             val refusedConnect = tag == "InvalidRequestError" && (tagged["kind"] as? JsonPrimitive)?.content == "integration_authorization"
-            if (tag != "CommandExecutionError" && !refusedConnect) return null
+            val field = (tagged["field"] as? JsonPrimitive)?.content
+            val rejectedInput = tag == "InvalidRequestError" && (field == "files" || field == "skills")
+            if (tag != "CommandExecutionError" && !refusedConnect && !rejectedInput) return null
             return (tagged["message"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         }
 

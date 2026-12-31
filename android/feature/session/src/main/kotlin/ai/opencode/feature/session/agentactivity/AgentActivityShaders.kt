@@ -15,7 +15,7 @@ import android.graphics.RuntimeShader
  * cells in the same row-major order and skips any farther than a pitch, which composites the same
  * cells in the same order.
  *
- * `RuntimeShader` needs API 33; on Android 12 (minSdk 31) the orb is skipped (see AgslSupport).
+ * `RuntimeShader` needs API 33; on Android 12 (minSdk 31) the orb uses Canvas dots (see AgslSupport).
  *
  * Uniforms:
  * - `header0`: originX, originY, pitch, scale

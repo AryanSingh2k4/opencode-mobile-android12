@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -88,6 +89,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +100,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -422,10 +425,16 @@ private object LiveLocation {
         if (!Geocoder.isPresent()) return null
         return withTimeoutOrNull(geocodeTimeout) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                // The listener overload is API 33; Android 12 has only the blocking call.
-                return@withTimeoutOrNull withContext(Dispatchers.IO) {
+                // Interrupt Android 12's blocking wait when the address deadline expires.
+                return@withTimeoutOrNull runInterruptible(Dispatchers.IO) {
                     @Suppress("DEPRECATION")
-                    runCatching { Geocoder(context).getFromLocation(fix.latitude, fix.longitude, 1)?.firstOrNull() }.getOrNull()
+                    try {
+                        Geocoder(context).getFromLocation(fix.latitude, fix.longitude, 1)?.firstOrNull()
+                    } catch (_: java.io.IOException) {
+                        null
+                    } catch (_: RuntimeException) {
+                        null
+                    }
                 }
             }
             suspendCancellableCoroutine { continuation ->
@@ -650,7 +659,8 @@ fun ComposerLocationAttachment(
     val appearing = remember { MutableTransitionState(false).apply { targetState = true } }
     val spec = Motion.layout.animation<Float>(MotionPhase.Enter, reduceMotion)
     var enter = fadeIn(spec)
-    if (!reduceMotion) enter += scaleIn(spec, initialScale = 0.965f, transformOrigin = TransformOrigin(0f, 1f))
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    if (!reduceMotion) enter += scaleIn(spec, initialScale = 0.965f, transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 1f))
     AnimatedVisibility(appearing, modifier, enter = enter) {
         Box(contentAlignment = Alignment.TopEnd) {
             val progress = resolved.value

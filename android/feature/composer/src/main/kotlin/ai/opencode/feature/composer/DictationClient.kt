@@ -3,6 +3,7 @@ package ai.opencode.feature.composer
 import ai.opencode.core.dependencies.AppContext
 import ai.opencode.core.dependencies.DependencyKey
 import ai.opencode.core.dependencies.dependency
+import ai.opencode.core.files.AttachmentFileType
 import ai.opencode.core.log.AppLog
 import ai.opencode.core.strings.localized
 import ai.opencode.feature.voice.AudioSessionGeneration
@@ -67,7 +68,7 @@ class DictationClient(
      * Returns the press's token, which [start], [stop] and [cancel] name, so a
      * late call for one press never reaches another.
      */
-    val begin: () -> Int = { 0 },
+    val begin: (DictationInput) -> Int = { 0 },
     /**
      * Adopts `press`'s recording and streams the transcript so far: finalized
      * text plus the current volatile tail. Each element replaces the previous.
@@ -93,7 +94,7 @@ class DictationClient(
             val live = LiveDictation(DictationEngine.live(context, audio, permission))
             DictationClient(
                 prepare = { live.prepare() },
-                begin = { live.begin() },
+                begin = { live.begin(it) },
                 start = { live.start(it) },
                 stop = { live.stop(it) },
                 cancel = { live.cancel(it) },
@@ -213,8 +214,8 @@ sealed class DictationError(val errorDescription: String) : Exception(errorDescr
     class LocaleUnsupported : DictationError(localized(R.string.composer_dictation_locale_unsupported))
     class AudioFormatUnavailable : DictationError(localized(R.string.composer_dictation_audio_unavailable))
 
-    /** The recognizer failed. */
-    class Recognizer(val code: Int) : DictationError(localized(R.string.composer_dictation_recognizer_failed, code))
+    /** The recognizer failed. Its error code is logged, never shown. */
+    class Recognizer : DictationError(localized(R.string.composer_dictation_recognizer_failed))
 }
 
 /** A warm-up load found the on-device language not installed: the first press installs it. */
@@ -262,7 +263,14 @@ class DictationEngine(
                     AudioSessionGeneration.value
                 },
                 sessionOwner = { AudioSessionGeneration.value },
-                startCapture = { input, onEvent -> LiveCapture.start(context, audio, input, onEvent) },
+                startCapture = { input, onEvent ->
+                    if (input.usesRecognizerMic) {
+                        // SpeechRecognizer owns the mic on Android 12 for plain text dictation.
+                        DictationCapture(DictationAudioFormat(SPEECH_RATE, 1)) { DictationLevels.set(0f) }
+                    } else {
+                        LiveCapture.start(context, audio, input, onEvent)
+                    }
+                },
                 releaseSession = { end, owner -> audio.release(end, owner) },
                 loadModel = { install -> speech.loadedModel(install).model() },
             )
@@ -310,13 +318,43 @@ interface DictationInputSink {
     fun finish()
 }
 
+/** Retain the recognizer's immutable mono PCM16 chunks until the press ends. */
+private class VoicePromptAudio {
+    private val chunks = ArrayList<ShortArray>()
+    private var size = 0
+
+    fun append(samples: ShortArray): Boolean {
+        if (44L + size + samples.size * 2L > AttachmentFileType.maxInlineBytes) return false
+        chunks += samples
+        size += samples.size * 2
+        return true
+    }
+
+    fun finish(): ByteArray? {
+        if (size == 0) return null
+        val wav = ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".toByteArray()).putInt(size + 36).put("WAVEfmt ".toByteArray())
+        wav.putInt(16).putShort(1).putShort(1)
+        wav.putInt(SPEECH_RATE).putInt(SPEECH_RATE * 2).putShort(2).putShort(16)
+        wav.put("data".toByteArray()).putInt(size)
+        val pcm = wav.asShortBuffer()
+        for (chunk in chunks) pcm.put(chunk)
+        return wav.array()
+    }
+}
+
+private const val SPEECH_RATE = 16_000
+
 /**
  * Microphone audio on its way to the recognizer. The mic starts before the
  * model is ready, so buffers wait here (bounded) until [connect]; from then on
  * each is converted and handed straight on. Used from the capture thread and
  * the dictation dispatcher.
  */
-class DictationInput {
+class DictationInput(capturesAudio: Boolean = false) {
+    internal val usesRecognizerMic = !capturesAudio && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+    internal val isEnded: Boolean get() = synchronized(lock) { ended }
+    private var audio = if (capturesAudio) VoicePromptAudio() else null
     private val lock = Any()
     private val pending = ArrayList<DictationBuffer>()
     private var pendingFrames = 0L
@@ -330,17 +368,33 @@ class DictationInput {
         val converter = converter
         val sink = sink
         if (converter != null && sink != null) {
-            converter.convert(buffer)?.let(sink::yield)
+            feed(buffer, converter, sink)
         } else if (pendingFrames < MAX_PENDING_FRAMES) {
             pending += buffer
             pendingFrames += buffer.frameLength
+        } else {
+            audio = null
         }
+    }
+
+    private fun feed(buffer: DictationBuffer, converter: BufferConverter, sink: DictationInputSink) {
+        val samples = converter.convert(buffer)
+        if (samples == null || audio?.append(samples) == false) audio = null
+        if (samples != null) sink.yield(samples)
+    }
+
+    internal fun takeAudio(): ByteArray? {
+        val recording = synchronized(lock) {
+            if (!ended || discarded) return null
+            audio.also { audio = null }
+        }
+        return recording?.finish()
     }
 
     /** Hands over the audio heard so far, then everything that follows. */
     fun connect(converter: BufferConverter, sink: DictationInputSink) = synchronized(lock) {
         if (discarded) return@synchronized sink.finish()
-        for (buffer in pending) converter.convert(buffer)?.let(sink::yield)
+        for (buffer in pending) feed(buffer, converter, sink)
         pending.clear()
         pendingFrames = 0
         this.converter = converter
@@ -359,6 +413,7 @@ class DictationInput {
         pending.clear()
         pendingFrames = 0
         discarded = true
+        audio = null
         ended = true
         sink?.finish()
     }
@@ -595,10 +650,16 @@ private class LoadedSpeech(
     private var readEnd: ParcelFileDescriptor? = null
     private var writer: PipeWriter? = null
     private var destroyed = false
+    private var usesRecognizerMic = false
 
     fun model(): DictationModel = DictationModel(
         start = { input, format -> withContext(Dispatchers.Main) { start(input, format) } },
-        finish = { done.await() },
+        finish = {
+            withContext(Dispatchers.Main) {
+                if (usesRecognizerMic && !destroyed) recognizer.stopListening()
+            }
+            done.await()
+        },
         isInstallFallback = isInstallFallback,
         cancel = {
             withContext(Dispatchers.Main) {
@@ -612,16 +673,26 @@ private class LoadedSpeech(
     private fun start(input: DictationInput, format: DictationAudioFormat): ReceiveChannel<DictationResult> {
         val channel = Channel<DictationResult>(Channel.UNLIMITED)
         results = channel
-        val (read, write) = ParcelFileDescriptor.createPipe().let { it[0] to it[1] }
-        readEnd = read
-        val writer = PipeWriter(write).also { this.writer = it }
+        usesRecognizerMic = input.usesRecognizerMic
+        if (usesRecognizerMic && input.isEnded) {
+            // The press ended before loading completed. Never open the mic after release.
+            end(null)
+            return channel
+        }
         recognizer.setRecognitionListener(Listener(channel))
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
+        if (usesRecognizerMic) {
+            recognizer.startListening(intent)
+            return channel
+        }
+        val (read, write) = ParcelFileDescriptor.createPipe().let { it[0] to it[1] }
+        readEnd = read
+        val writer = PipeWriter(write).also { this.writer = it }
+        intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, TARGET.sampleRate)
@@ -683,21 +754,23 @@ private class LoadedSpeech(
                     end(DictationError.LocaleUnsupported())
                 else -> {
                     AppLog.voice.error("Dictation recognizer failed ($error, onDevice=${if (onDevice) 1 else 0})")
-                    end(DictationError.Recognizer(error))
+                    end(DictationError.Recognizer())
                 }
             }
         }
 
         override fun onReadyForSpeech(params: Bundle?) = Unit
         override fun onBeginningOfSpeech() = Unit
-        override fun onRmsChanged(rmsdB: Float) = Unit
+        override fun onRmsChanged(rmsdB: Float) {
+            if (usesRecognizerMic && !destroyed) DictationLevels.set((rmsdB / 12f).coerceIn(0f, 1f))
+        }
         override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEndOfSpeech() = Unit
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
     }
 
     private companion object {
-        val TARGET = DictationAudioFormat(sampleRate = 16_000, channelCount = 1)
+        val TARGET = DictationAudioFormat(sampleRate = SPEECH_RATE, channelCount = 1)
     }
 }
 

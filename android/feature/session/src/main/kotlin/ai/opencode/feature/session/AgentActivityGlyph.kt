@@ -1,6 +1,7 @@
 package ai.opencode.feature.session
 
 import ai.opencode.core.motion.rememberReduceMotion
+import ai.opencode.core.ui.AgslSupport
 import ai.opencode.core.ui.OpenCodeTheme
 import ai.opencode.feature.session.agentactivity.AgentActivityGlyphModel
 import ai.opencode.feature.session.agentactivity.AgentActivityGlyphModels
@@ -68,7 +69,7 @@ fun AgentActivityGlyph(
     val localModel = remember { AgentActivityGlyphModel() }
     val key = source.animationKey
     val model = if (scope != null && key != null) remember(scope, key) { AgentActivityGlyphModels.model("$scope|$key") } else localModel
-    val still = rememberReduceMotion() || rememberTouchExplorationEnabled()
+    val still = !AgslSupport.isAvailable || rememberReduceMotion() || rememberTouchExplorationEnabled()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     // Hosted transcript rows also hold while the list's timelines are paused (covered, off screen,
     // not drawn).

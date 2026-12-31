@@ -1,29 +1,34 @@
-# Android 12 port of the Play Store v0.9.2 source
+# Android 12 port of OpenCode Mobile v0.9.20
 
-This fork targets the exact official Android release shown in the Play Store screenshot: `v0.9.2` (Play Store updated December 11, 2026; app released November 8). The source baseline is the upstream tag `android/v0.9.2` (commit `1330c704`). The fork's Android 12 compatibility changes are applied on top.
+Based on upstream tag `android/v0.9.20` (commit `c0e28951`, version code `2110`). The **OpenCode M31** debug APK uses `ai.opencode.mobilecode.debug0920`. It installs beside v0.9.2 and the older debug build. Pair it separately. Existing local app data stays in the previous app.
 
-The APK's displayed version is `0.9.2` (version code `2030`), matching that Play release. Debug builds still use the app name **OpenCode Dev** and a separate `.debug092` package ID so they can install beside the working pre-v0.9.0 debug app without replacing its data.
+GitHub-hosted runners generate temporary debug signing keys. An in-place update requires the same signing key and package ID. Use a persistent private signing key for future builds intended for in-place upgrades.
 
 This fork lowers the Android app's `minSdk` from 33 to 31 (Android 12 and 12L), so it installs on API 31 and 32 devices. The Samsung M31 build packages only `arm64-v8a`.
 
 ## What changed
 
+This port also includes the upstream [approval fix #520](https://github.com/anomalyco/opencode-mobile/pull/520). Required permissions remain manual when Auto-Accept is on. A failed automatic reply returns to the request dock.
+
 | Area | Android 13+ | Android 12 |
 |---|---|---|
 | `minSdk` (`OpenCodePlugins.kt`) | 33 | 31 |
-| AGSL shader visuals (voice orbs, connection scope, onboarding field, Catch Up field, reveal glow, working orb) | drawn | skipped (`AgslSupport.isAvailable`) |
+| AGSL shader visuals (voice orbs, connection scope, onboarding field, Catch Up field, reveal glow) | drawn | skipped (`AgslSupport.isAvailable`) |
+| Activity, goal, side question and shell icons | animated shader dots | still Canvas dots, no animation-driven shell queries |
+| Notifications turned off | permission dialog or Settings | Settings directly |
 | In-app Back handling for overlays | `OnBackInvokedDispatcher` | `OnBackPressedDispatcher` (`ActivityBack`) |
 | Touch vibration attributes | `VibrationAttributes` | the vibrator's defaults (`TouchVibration`) |
 | Per-app language | `LocaleManager` | follows the system language |
-| Dictation language packs | on-device model install | system recognizer, current language |
-| Reverse geocoding | `GeocodeListener` | blocking `getFromLocation` on IO |
+| Dictation language packs | on-device model install | system recognizer owns the microphone for text dictation in the current language |
+| Photo attachments | system photo picker | open media documents on devices without the backported photo picker |
+| Reverse geocoding | `GeocodeListener` | interruptible `getFromLocation` on IO with a 10-second deadline |
 | `readNBytes`, `URLEncoder/URLDecoder(Charset)` | used | replaced with API 1 equivalents |
 
 ## Checks
 
-`.github/workflows/android12-build.yml` builds the debug APK, then runs `lintDebug` (which fails on any API 33+ call) and the unit tests.
+`.github/workflows/android12-build.yml` builds and verifies universal and M31 debug APKs, then runs `lintDebug` and the unit tests. Robolectric runs notification and activity glyph regression tests on API 31. The workflow uses Google’s Maven Central mirror to avoid throttling on hosted runners.
 It's the only workflow meant to run in this fork; upstream's `ci.yml` needs a Blacksmith runner.
 
 ## Not verified
 
-The v0.9.2-based APK still needs a physical-device test. The earlier pre-v0.9.0 M31 APK was tested by the user, who reported that the app launches and most main features work, but performance is slow. This rebuild may behave differently. Voice calls, push notifications, and less-used paths have not been exhaustively verified.
+The v0.9.20-based APK still needs a physical-device test. The earlier pre-v0.9.0 M31 APK was tested by the user, who reported that the app launches and most main features work, but performance is slow. This rebuild may behave differently. Sending voice as audio still uses the microphone recording path and depends on recognizer support for audio input. Voice calls, push notifications, and less-used paths have not been exhaustively verified.

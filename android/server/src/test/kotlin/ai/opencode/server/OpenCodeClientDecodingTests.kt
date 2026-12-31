@@ -197,12 +197,13 @@ class OpenCodeClientDecodingTests {
     fun viewedProtocolUsesExactIdleWatermark() = runTest {
         val fixture = WireFixture { request ->
             if (request.method == "POST") Reply.status(204)
-            else Reply.Json(200, """{"data":{"id":"ses_view","projectID":"p","title":"Viewed","location":{"directory":"/project"},"time":{"updated":1789440123999,"idle":1789440123456,"viewed":1789440000000}}}""")
+            else Reply.Json(200, """{"data":{"id":"ses_view","projectID":"p","title":"Viewed","location":{"directory":"/project"},"time":{"updated":1789440123999,"busy":1789440081456,"idle":1789440123456,"viewed":1789440000000}}}""")
         }
         withFixture(fixture) {
             val client = OpenCodeClient.liveValue
 
             val session = client.getSession(fixture.server, "ses_view")
+            assertEquals(1789440081456L, session.busyMilliseconds)
             assertEquals(1789440123456L, session.idleMilliseconds)
             assertEquals(1789440000000L, session.viewedMilliseconds)
             client.viewSession(fixture.server, session.id, session.idleMilliseconds!!)
@@ -895,6 +896,78 @@ class OpenCodeClientDecodingTests {
         assertEquals(OpenCodePermissionRequest.Source(messageID = "msg_1", id = "call_1"), request.source)
         assertEquals("App.swift", request.filePreview?.first)
         assertEquals(true, request.filePreview?.second?.contains("+new"))
+    }
+
+    @Test
+    fun permissionRequestsDecodeWhetherTheyRequireApproval() {
+        fun requiresApproval(extra: String) = WIRE_JSON.decodeFromString(
+            OpenCodePermissionRequest.serializer(),
+            """{"id":"per_1","sessionID":"ses_1","action":"shell","resources":[]$extra}""",
+        ).requiresApproval
+
+        assertTrue(requiresApproval(""","metadata":{"required":true}"""))
+        for (malformed in listOf(""""true"""", """"false"""", "1", "0", "{}", "[]")) {
+            assertTrue(malformed, requiresApproval(""","metadata":{"required":$malformed}"""))
+        }
+        assertFalse(requiresApproval(""","metadata":{"required":false}"""))
+        assertFalse(requiresApproval(""","metadata":{"required":null}"""))
+        assertFalse(requiresApproval(""","metadata":null"""))
+        assertFalse(requiresApproval(""","metadata":{}"""))
+        assertFalse(requiresApproval(""","requiresApproval":true"""))
+        assertFalse(requiresApproval(""))
+    }
+
+    @Test
+    fun onePermissionRequestIsReadByIDAndAGoneOneIsSettled() = runTest {
+        val body = """{"data":{"id":"per_1","sessionID":"ses_1","action":"shell","resources":[],"metadata":{"required":true}}}"""
+        val fixture = WireFixture {
+            when (it.route) {
+                "GET /api/session/ses_1/permission/per_1" -> Reply.Json(200, body)
+                "GET /api/session/ses_1/permission/per_gone" ->
+                    Reply.Json(404, """{"_tag":"PermissionNotFoundError","requestID":"per_gone","message":"Permission request not found"}""")
+                else -> Reply.Json(404, """{"_tag":"SessionNotFoundError","sessionID":"ses_gone","message":"Session not found"}""")
+            }
+        }
+        withFixture(fixture) {
+            assertTrue(OpenCodeClient.liveValue.getPermission(fixture.server, "ses_1", "per_1").requiresApproval)
+            for ((sessionID, requestID) in listOf("ses_1" to "per_gone", "ses_gone" to "per_1")) {
+                val error = expectClientError { OpenCodeClient.liveValue.getPermission(fixture.server, sessionID, requestID) }
+                assertTrue(error.requestSettled)
+                assertEquals("No longer waiting", error.message)
+            }
+        }
+    }
+
+    @Test
+    fun aNotFoundThatNamesNoPermissionDoesNotSettleIt() = runTest {
+        for (reply in listOf(
+            Reply.status(404),
+            Reply.Json(404, "404 Not Found"),
+            Reply.Json(404, "{}"),
+            Reply.Json(404, """{"_tag":"NotFoundError"}"""),
+            Reply.Json(404, """{"_tag":"LocationNotFoundError"}"""),
+            Reply.Json(500, """{"_tag":"PermissionNotFoundError"}"""),
+        )) {
+            withFixture(WireFixture { reply }) { fixture ->
+                val error = expectClientError { OpenCodeClient.liveValue.getPermission(fixture.server, "ses_1", "per_1") }
+                assertFalse("$reply", error.requestSettled)
+            }
+        }
+    }
+
+    @Test
+    fun unsafePermissionPathSegmentsAreNeverSent() = runTest {
+        withFixture(WireFixture { Reply.status(204) }) { fixture ->
+            val client = OpenCodeClient.liveValue
+            for (unsafe in listOf("", ".", "..", "per_1/../../interrupt", "per\\1", "per%2F1", "per?x=1", "per#1", "per 1")) {
+                for ((sessionID, requestID) in listOf("ses_1" to unsafe, unsafe to "per_1")) {
+                    val read = expectClientError { client.getPermission(fixture.server, sessionID, requestID) }
+                    val reply = expectClientError { client.replyPermission(fixture.server, sessionID, requestID, OpenCodePermissionReply.Once, null) }
+                    assertFalse(read.requestSettled || reply.requestSettled)
+                }
+            }
+            assertEquals(emptyList<String>(), fixture.requests.map { it.route })
+        }
     }
 
     @Test

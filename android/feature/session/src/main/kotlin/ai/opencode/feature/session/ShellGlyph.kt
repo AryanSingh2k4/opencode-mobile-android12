@@ -2,6 +2,7 @@ package ai.opencode.feature.session
 
 import ai.opencode.core.dependencies.dependency
 import ai.opencode.core.motion.rememberReduceMotion
+import ai.opencode.core.ui.AgslSupport
 import ai.opencode.core.ui.OpenCodeTheme
 import ai.opencode.feature.session.agentactivity.GyroCell
 import ai.opencode.feature.session.agentactivity.GyroField
@@ -68,7 +69,7 @@ fun ShellGlyph(
 ) {
     val modelKey = key ?: ("shell|" + shellIDs.joinToString(","))
     val model = remember(modelKey) { ShellGlyphModels.model(modelKey) }
-    val still = rememberReduceMotion() || rememberTouchExplorationEnabled()
+    val still = !AgslSupport.isAvailable || rememberReduceMotion() || rememberTouchExplorationEnabled()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = !isPaused && lifecycle.isAtLeast(Lifecycle.State.RESUMED) && !still
     val dark = OpenCodeTheme.colors.isDark

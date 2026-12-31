@@ -2,6 +2,8 @@ package ai.opencode.feature.session.agentactivity
 
 import android.annotation.SuppressLint
 import ai.opencode.core.ui.AgslSupport
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
@@ -192,6 +194,30 @@ object AgentActivityOrb {
 
     private val scratch = Packed()
 
+    /** Android 12 uses the same status pattern and palette, without the shader or animated glow. */
+    private fun DrawScope.drawStillDots(packed: Packed) {
+        val pitch = packed.header0[2]
+        val neutral = packed.neutral
+        val accent = packed.accent
+        for (i in 0 until 49) {
+            val base = i * 4
+            val scale = packed.cells[base + 3]
+            if (scale <= 0f) continue
+            val light = packed.cells[base].coerceIn(0f, 1f)
+            val tint = packed.cells[base + 2].coerceIn(0f, 1f)
+            drawCircle(
+                color = Color(
+                    neutral[0] + (accent[0] - neutral[0]) * tint,
+                    neutral[1] + (accent[1] - neutral[1]) * tint,
+                    neutral[2] + (accent[2] - neutral[2]) * tint,
+                    alpha = packed.header1[3] + (1f - packed.header1[3]) * light,
+                ),
+                radius = (0.25f + 0.17f * light) * pitch * scale,
+                center = center + Offset((i % 7 - 3) * pitch, (i / 7 - 3) * pitch),
+            )
+        }
+    }
+
     /**
      * Draws [field] centred on this scope's square layout box, its glow spilling [margin] past it.
      * Nothing when [field] is null. Main thread only (shared shader).
@@ -199,12 +225,15 @@ object AgentActivityOrb {
     @SuppressLint("NewApi") // The shader is touched only behind AgslSupport.
     fun DrawScope.drawOrb(field: GyroField?, cells: List<GyroCell> = GyroCell.seven, dark: Boolean) {
         field ?: return
-        if (!AgslSupport.isAvailable) return // Android 12: no AGSL, so no orb.
         val box = min(size.width, size.height)
         val sizeDp = box / density
         val m = margin(sizeDp) * density
         val side = box + 2 * m
         val packed = pack(field, cells, area = side, size = sizeDp, density = density, dark = dark, out = scratch)
+        if (!AgslSupport.isAvailable) {
+            drawStillDots(packed)
+            return
+        }
         val shader = AgentActivityShaders.orbShader
         shader.setFloatUniform("header0", packed.header0)
         shader.setFloatUniform("header1", packed.header1)
