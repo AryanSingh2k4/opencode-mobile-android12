@@ -141,7 +141,12 @@ class ComposerKeyboardProgressTests {
                 }
             }
         }
-        shadowOf(Looper.getMainLooper()).idle()
+        // ComposerTextInput requests focus after awaitFrame(). Drain the initial composition
+        // and advance the simulated clock before handing the window control of the IME.
+        val main = shadowOf(Looper.getMainLooper())
+        main.idle()
+        main.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertTrue("The focused field requested the keyboard before IME control", shows > 0)
         val controller = view.windowInsetsController!!
         val listeners = controller.javaClass.getDeclaredField("mControllableInsetsChangedListeners")
         listeners.isAccessible = true
