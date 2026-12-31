@@ -1,6 +1,8 @@
 # Android 12 port of OpenCode Mobile v0.9.20
 
-Based on upstream tag `android/v0.9.20` (commit `c0e28951`, version code `2110`). Debug builds retain the **OpenCode Dev** label and `.debug092` suffix from the v0.9.2 port. Installing over that build requires the same signing key.
+Based on upstream tag `android/v0.9.20` (commit `c0e28951`, version code `2110`). The **OpenCode M31** debug APK uses `ai.opencode.mobilecode.debug0920`. It installs beside v0.9.2 and the older debug build. Pair it separately. Existing local app data stays in the previous app.
+
+GitHub-hosted runners generate temporary debug signing keys. An in-place update requires the same signing key and package ID. Use a persistent private signing key for future builds intended for in-place upgrades.
 
 This fork lowers the Android app's `minSdk` from 33 to 31 (Android 12 and 12L), so it installs on API 31 and 32 devices. The Samsung M31 build packages only `arm64-v8a`.
 

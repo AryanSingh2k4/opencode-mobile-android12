@@ -39,7 +39,7 @@ Report the tag, the workflow run and the Play version code.
 
 ## What a push to dev does
 
-When it changes `android/`, CI runs `scripts/check.sh` and publishes the debug APK (`ai.opencode.mobilecode.debug`, installs
+When it changes `android/`, CI runs `scripts/check.sh` and publishes the debug APK (`ai.opencode.mobilecode.debug0920`, installs
 beside the Play build) as the rolling `android/dev-latest` GitHub pre-release for sideloading. Nothing
 goes to Play.
 

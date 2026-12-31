@@ -81,7 +81,8 @@ jobs:
         run: |
           badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk)
           printf '%s\n' "$badging"
-          grep -F "package: name='ai.opencode.mobilecode.debug092' versionCode='2110' versionName='0.9.20'" <<< "$badging"
+          grep -F "package: name='ai.opencode.mobilecode.debug0920' versionCode='2110' versionName='0.9.20'" <<< "$badging"
+          grep -F "application-label:'OpenCode M31'" <<< "$badging"
           grep -F "sdkVersion:'31'" <<< "$badging"
           grep -F "native-code: 'arm64-v8a'" <<< "$badging"
 
