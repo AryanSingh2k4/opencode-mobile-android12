@@ -263,7 +263,14 @@ class DictationEngine(
                     AudioSessionGeneration.value
                 },
                 sessionOwner = { AudioSessionGeneration.value },
-                startCapture = { input, onEvent -> LiveCapture.start(context, audio, input, onEvent) },
+                startCapture = { input, onEvent ->
+                    if (input.usesRecognizerMic) {
+                        // SpeechRecognizer owns the mic on Android 12 for plain text dictation.
+                        DictationCapture(DictationAudioFormat(SPEECH_RATE, 1)) { DictationLevels.set(0f) }
+                    } else {
+                        LiveCapture.start(context, audio, input, onEvent)
+                    }
+                },
                 releaseSession = { end, owner -> audio.release(end, owner) },
                 loadModel = { install -> speech.loadedModel(install).model() },
             )
@@ -345,6 +352,8 @@ private const val SPEECH_RATE = 16_000
  * the dictation dispatcher.
  */
 class DictationInput(capturesAudio: Boolean = false) {
+    internal val usesRecognizerMic = !capturesAudio && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+    internal val isEnded: Boolean get() = synchronized(lock) { ended }
     private var audio = if (capturesAudio) VoicePromptAudio() else null
     private val lock = Any()
     private val pending = ArrayList<DictationBuffer>()
@@ -641,10 +650,16 @@ private class LoadedSpeech(
     private var readEnd: ParcelFileDescriptor? = null
     private var writer: PipeWriter? = null
     private var destroyed = false
+    private var usesRecognizerMic = false
 
     fun model(): DictationModel = DictationModel(
         start = { input, format -> withContext(Dispatchers.Main) { start(input, format) } },
-        finish = { done.await() },
+        finish = {
+            withContext(Dispatchers.Main) {
+                if (usesRecognizerMic && !destroyed) recognizer.stopListening()
+            }
+            done.await()
+        },
         isInstallFallback = isInstallFallback,
         cancel = {
             withContext(Dispatchers.Main) {
@@ -658,16 +673,26 @@ private class LoadedSpeech(
     private fun start(input: DictationInput, format: DictationAudioFormat): ReceiveChannel<DictationResult> {
         val channel = Channel<DictationResult>(Channel.UNLIMITED)
         results = channel
-        val (read, write) = ParcelFileDescriptor.createPipe().let { it[0] to it[1] }
-        readEnd = read
-        val writer = PipeWriter(write).also { this.writer = it }
+        usesRecognizerMic = input.usesRecognizerMic
+        if (usesRecognizerMic && input.isEnded) {
+            // The press ended before loading completed. Never open the mic after release.
+            end(null)
+            return channel
+        }
         recognizer.setRecognitionListener(Listener(channel))
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
+        if (usesRecognizerMic) {
+            recognizer.startListening(intent)
+            return channel
+        }
+        val (read, write) = ParcelFileDescriptor.createPipe().let { it[0] to it[1] }
+        readEnd = read
+        val writer = PipeWriter(write).also { this.writer = it }
+        intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, TARGET.sampleRate)
@@ -736,7 +761,9 @@ private class LoadedSpeech(
 
         override fun onReadyForSpeech(params: Bundle?) = Unit
         override fun onBeginningOfSpeech() = Unit
-        override fun onRmsChanged(rmsdB: Float) = Unit
+        override fun onRmsChanged(rmsdB: Float) {
+            if (usesRecognizerMic && !destroyed) DictationLevels.set((rmsdB / 12f).coerceIn(0f, 1f))
+        }
         override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEndOfSpeech() = Unit
         override fun onEvent(eventType: Int, params: Bundle?) = Unit

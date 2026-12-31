@@ -103,3 +103,21 @@ class DictationInputTests {
         assertEquals(listOf<Short>(11), passthroughStream.values)
     }
 }
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [31, 35])
+class DictationMicOwnershipTests {
+    @get:org.junit.Rule val isolation = ai.opencode.core.testing.TestIsolationRule()
+
+    @Test fun onlyLegacyTextInputUsesTheRecognizersMicrophone() {
+        val text = DictationInput()
+        assertEquals(android.os.Build.VERSION.SDK_INT < 33, text.usesRecognizerMic)
+        assertEquals(false, DictationInput(capturesAudio = true).usesRecognizerMic)
+        assertEquals(false, text.isEnded)
+        text.end()
+        assertTrue(text.isEnded)
+        val cancelled = DictationInput()
+        cancelled.discard()
+        assertTrue(cancelled.isEnded)
+    }
+}

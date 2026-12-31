@@ -19,7 +19,8 @@ This port also includes the upstream [approval fix #520](https://github.com/anom
 | In-app Back handling for overlays | `OnBackInvokedDispatcher` | `OnBackPressedDispatcher` (`ActivityBack`) |
 | Touch vibration attributes | `VibrationAttributes` | the vibrator's defaults (`TouchVibration`) |
 | Per-app language | `LocaleManager` | follows the system language |
-| Dictation language packs | on-device model install | system recognizer, current language |
+| Dictation language packs | on-device model install | system recognizer owns the microphone for text dictation in the current language |
+| Photo attachments | system photo picker | open media documents on devices without the backported photo picker |
 | Reverse geocoding | `GeocodeListener` | interruptible `getFromLocation` on IO with a 10-second deadline |
 | `readNBytes`, `URLEncoder/URLDecoder(Charset)` | used | replaced with API 1 equivalents |
 
@@ -30,4 +31,4 @@ It's the only workflow meant to run in this fork; upstream's `ci.yml` needs a Bl
 
 ## Not verified
 
-The v0.9.20-based APK still needs a physical-device test. The earlier pre-v0.9.0 M31 APK was tested by the user, who reported that the app launches and most main features work, but performance is slow. This rebuild may behave differently. Voice calls, push notifications, and less-used paths have not been exhaustively verified.
+The v0.9.20-based APK still needs a physical-device test. The earlier pre-v0.9.0 M31 APK was tested by the user, who reported that the app launches and most main features work, but performance is slow. This rebuild may behave differently. Sending voice as audio still uses the microphone recording path and depends on recognizer support for audio input. Voice calls, push notifications, and less-used paths have not been exhaustively verified.

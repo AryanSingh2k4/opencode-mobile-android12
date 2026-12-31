@@ -45,6 +45,18 @@ import kotlin.time.Duration.Companion.seconds
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ComposerItemProviderLoaderTests {
+    @Test @Config(sdk = [31])
+    fun android12WithoutPhotoPickerUsesOpenableMediaDocuments() {
+        val images = ComposerPickers.mediaDocumentsIntent(maxItems = 1, includesVideos = false)
+        assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, images.action)
+        assertTrue(images.hasCategory(android.content.Intent.CATEGORY_OPENABLE))
+        assertEquals("image/*", images.type)
+        assertFalse(images.getBooleanExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true))
+        val media = ComposerPickers.mediaDocumentsIntent(maxItems = 8, includesVideos = true)
+        assertEquals(listOf("image/*", "video/*"), media.getStringArrayExtra(android.content.Intent.EXTRA_MIME_TYPES)?.toList())
+        assertTrue(media.getBooleanExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, false))
+    }
+
     @After fun tearDown() {
         Dispatchers.resetMain()
     }
