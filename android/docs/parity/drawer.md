@@ -165,3 +165,7 @@ and `TestStore` follows TCA (drops cancelled effects' sends, `skipInFlightEffect
 `finish`, effects inherit the sender's context).
 
 Total: 554 drawer tests (Gradle), all passing.
+
+### Android 12 fork · approval handling (upstream #520)
+
+AutoAcceptFailed in a subagent synchronizes the voice call target.

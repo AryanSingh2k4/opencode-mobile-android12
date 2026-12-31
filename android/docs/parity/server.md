@@ -143,3 +143,7 @@ queries encoded `/` as `%2F`; transport failures recorded no failure phase
 (`DiagnosticsNetworkPhases`, found by the core `DiagnosticsRecorderTests`).
 
 Total: 321 `:server` tests (`./gradlew :server:testDebugUnitTest`; 2 skipped: opt-in live checks), all passing.
+
+### Android 12 fork · approval handling (upstream #520)
+
+OpenCodePermissionRequest.requiresApproval treats metadata.required as mandatory unless absent, null or false. getPermission reads a single request for notification handling.

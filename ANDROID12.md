@@ -6,6 +6,8 @@ This fork lowers the Android app's `minSdk` from 33 to 31 (Android 12 and 12L), 
 
 ## What changed
 
+This port also includes the upstream [approval fix #520](https://github.com/anomalyco/opencode-mobile/pull/520). Required permissions remain manual when Auto-Accept is on. A failed automatic reply returns to the request dock.
+
 | Area | Android 13+ | Android 12 |
 |---|---|---|
 | `minSdk` (`OpenCodePlugins.kt`) | 33 | 31 |

@@ -183,3 +183,7 @@ their synchronous parts run immediately), caller context, dropped sends from can
 action's synchronous `Effect.send`s before other effect output (TCA's order). It still reduces
 received actions when asked rather than as they arrive (TCA reduces them on arrival); a few tests
 call `skipReceivedActions()`/`settle()` before moving a clock or opening a gate for that reason.
+
+### Android 12 fork · approval handling (upstream #520)
+
+Auto-Accept Permissions leaves required approvals and unsuccessful replies in the request dock.
