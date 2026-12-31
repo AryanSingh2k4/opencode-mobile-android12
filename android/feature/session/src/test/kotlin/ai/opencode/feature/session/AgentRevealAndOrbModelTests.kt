@@ -499,3 +499,27 @@ class AgentRevealAndOrbModelTests {
 
     // endregion
 }
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [31])
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+class Android12ActivityGlyphTests {
+    @get:org.junit.Rule val isolation = ai.opencode.core.testing.TestIsolationRule()
+
+    @Test fun runningGlyphHasVisibleDotsWithoutRuntimeShader() {
+        val field = AgentActivityGlyphModel().advance(10.0, AgentActivitySource.Running, null, reduceMotion = true).field
+        for (dark in listOf(false, true)) {
+            val image = androidx.compose.ui.graphics.ImageBitmap(54, 54)
+            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+                androidx.compose.ui.unit.Density(3f),
+                androidx.compose.ui.unit.LayoutDirection.Ltr,
+                androidx.compose.ui.graphics.Canvas(image),
+                androidx.compose.ui.geometry.Size(54f, 54f),
+            ) { with(AgentActivityOrb) { drawOrb(field, dark = dark) } }
+            val pixels = IntArray(54 * 54)
+            image.readPixels(pixels)
+            assertTrue("At least one lit dot", pixels.any { (it ushr 24) > 64 })
+            assertEquals("Outside the disc stays clear", 0, pixels.first() ushr 24)
+        }
+    }
+}

@@ -9,17 +9,19 @@ This fork lowers the Android app's `minSdk` from 33 to 31 (Android 12 and 12L), 
 | Area | Android 13+ | Android 12 |
 |---|---|---|
 | `minSdk` (`OpenCodePlugins.kt`) | 33 | 31 |
-| AGSL shader visuals (voice orbs, connection scope, onboarding field, Catch Up field, reveal glow, working orb) | drawn | skipped (`AgslSupport.isAvailable`) |
+| AGSL shader visuals (voice orbs, connection scope, onboarding field, Catch Up field, reveal glow) | drawn | skipped (`AgslSupport.isAvailable`) |
+| Activity, goal, side question and shell icons | animated shader dots | still Canvas dots, no animation-driven shell queries |
+| Notifications turned off | permission dialog or Settings | Settings directly |
 | In-app Back handling for overlays | `OnBackInvokedDispatcher` | `OnBackPressedDispatcher` (`ActivityBack`) |
 | Touch vibration attributes | `VibrationAttributes` | the vibrator's defaults (`TouchVibration`) |
 | Per-app language | `LocaleManager` | follows the system language |
 | Dictation language packs | on-device model install | system recognizer, current language |
-| Reverse geocoding | `GeocodeListener` | blocking `getFromLocation` on IO |
+| Reverse geocoding | `GeocodeListener` | interruptible `getFromLocation` on IO with a 10-second deadline |
 | `readNBytes`, `URLEncoder/URLDecoder(Charset)` | used | replaced with API 1 equivalents |
 
 ## Checks
 
-`.github/workflows/android12-build.yml` builds the debug APK, then runs `lintDebug` (which fails on any API 33+ call) and the unit tests.
+`.github/workflows/android12-build.yml` builds and verifies universal and M31 debug APKs, then runs `lintDebug` and the unit tests. Robolectric runs notification and activity glyph regression tests on API 31. The workflow uses Google’s Maven Central mirror to avoid throttling on hosted runners.
 It's the only workflow meant to run in this fork; upstream's `ci.yml` needs a Blacksmith runner.
 
 ## Not verified

@@ -100,6 +100,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -424,10 +425,16 @@ private object LiveLocation {
         if (!Geocoder.isPresent()) return null
         return withTimeoutOrNull(geocodeTimeout) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                // The listener overload is API 33; Android 12 has only the blocking call.
-                return@withTimeoutOrNull withContext(Dispatchers.IO) {
+                // Interrupt Android 12's blocking wait when the address deadline expires.
+                return@withTimeoutOrNull runInterruptible(Dispatchers.IO) {
                     @Suppress("DEPRECATION")
-                    runCatching { Geocoder(context).getFromLocation(fix.latitude, fix.longitude, 1)?.firstOrNull() }.getOrNull()
+                    try {
+                        Geocoder(context).getFromLocation(fix.latitude, fix.longitude, 1)?.firstOrNull()
+                    } catch (_: java.io.IOException) {
+                        null
+                    } catch (_: RuntimeException) {
+                        null
+                    }
                 }
             }
             suspendCancellableCoroutine { continuation ->

@@ -1,5 +1,7 @@
 package ai.opencode.feature.system.notifications
 
+import ai.opencode.core.dependencies.AppContext
+import ai.opencode.core.dependencies.withDependencies
 import ai.opencode.core.testing.TestIsolationRule
 import android.content.ContextWrapper
 import android.content.SharedPreferences
@@ -251,5 +253,24 @@ class PushLedgerStorageTests {
         PushNotifications.handle(context, "ref", clear)
         assertTrue(app.getSharedPreferences("push-notifications", 0).getString("ledger", null)!!.contains("ref:per_1"))
         assertEquals(emptyList<String>(), applied)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31])
+class Android12NotificationTests {
+    @get:Rule val isolation = TestIsolationRule()
+
+    @Test fun disabledNotificationsGoStraightToSettingsWithoutARuntimePrompt() {
+        val app = RuntimeEnvironment.getApplication()
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)!!
+        val shadow = org.robolectric.Shadows.shadowOf(manager)
+        val notifications = SessionNotifications(PushTokenProvider { _, _ -> error("No registration expected") })
+        withDependencies({ this[AppContext] = app }) {
+            shadow.setNotificationsEnabled(false)
+            assertEquals(NotificationPermission.Disabled, notifications.permissionStatus())
+            shadow.setNotificationsEnabled(true)
+            assertEquals(NotificationPermission.Enabled, notifications.permissionStatus())
+        }
     }
 }

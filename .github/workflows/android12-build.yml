@@ -47,8 +47,20 @@ jobs:
       - name: Translations
         run: python3 scripts/translations.py all
 
+      - name: Use Google's Maven Central mirror on hosted runners
+        run: |
+          cat > "$RUNNER_TEMP/mirror.gradle" <<'EOF'
+          settingsEvaluated { settings ->
+              settings.dependencyResolutionManagement.repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+                  if (repo.url.host == 'repo.maven.apache.org') {
+                      repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+                  }
+              }
+          }
+          EOF
+
       - name: Assemble debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew -I "$RUNNER_TEMP/mirror.gradle" assembleDebug --stacktrace
 
       - name: Verify universal APK signature
         run: $ANDROID_HOME/build-tools/37.0.0/apksigner verify --verbose app/build/outputs/apk/debug/app-debug.apk
@@ -63,7 +75,7 @@ jobs:
           retention-days: 30
 
       - name: Assemble Galaxy M31 arm64 APK
-        run: ./gradlew assembleDebug -Popencode.samsungM31Arm64Only=true --stacktrace
+        run: ./gradlew -I "$RUNNER_TEMP/mirror.gradle" assembleDebug -Popencode.samsungM31Arm64Only=true --stacktrace
 
       - name: Verify Galaxy M31 APK manifest metadata
         run: |
@@ -85,13 +97,13 @@ jobs:
           path: opencode-samsung-m31-arm64-${{ steps.stamp.outputs.sha }}.apk
           retention-days: 30
 
-      - name: Lint (NewApi catches API 32 and below problems)
-        run: ./gradlew lintDebug --continue
+      - name: Lint (check APIs unavailable on Android 12)
+        run: ./gradlew -I "$RUNNER_TEMP/mirror.gradle" lintDebug --continue
         continue-on-error: true
         id: lint
 
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest --continue
+        run: ./gradlew -I "$RUNNER_TEMP/mirror.gradle" testDebugUnitTest --continue
         continue-on-error: true
         id: tests
 

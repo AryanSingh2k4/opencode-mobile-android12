@@ -1,6 +1,7 @@
 package ai.opencode.feature.session
 
 import ai.opencode.core.motion.rememberReduceMotion
+import ai.opencode.core.ui.AgslSupport
 import ai.opencode.core.ui.OpenCodeTheme
 import ai.opencode.feature.session.agentactivity.GoalGlyphModel
 import ai.opencode.feature.session.agentactivity.GoalGlyphModels
@@ -77,7 +78,7 @@ internal fun <S> SteppedGlyph(
     size: Dp,
     isPaused: Boolean,
 ) {
-    val still = rememberReduceMotion() || rememberTouchExplorationEnabled()
+    val still = !AgslSupport.isAvailable || rememberReduceMotion() || rememberTouchExplorationEnabled()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = !isPaused && lifecycle.isAtLeast(Lifecycle.State.RESUMED) && !still
     val dark = OpenCodeTheme.colors.isDark
