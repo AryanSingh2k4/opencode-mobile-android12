@@ -128,6 +128,14 @@ fun AppearanceSettingsView(store: SettingsStore) {
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
+        settingsSection(key = "motion") {
+            val motion = ai.opencode.core.motion.rememberMotionPreference()
+            SettingsToggleRow(
+                title = stringResource(R.string.settings_reduce_motion),
+                checked = motion.value,
+                onCheckedChange = { motion.value = it },
+            )
+        }
         settingsSection(key = "theme") {
             // The clickable row merges its texts: "Theme", then the theme.
             SettingsRowFrame(

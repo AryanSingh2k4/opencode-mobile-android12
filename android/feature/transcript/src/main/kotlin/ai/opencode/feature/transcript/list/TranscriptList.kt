@@ -340,7 +340,7 @@ private fun TranscriptListContent(
         }
     }
 
-    scroller.keys = { currentItems(builder).map { it.key } }
+    scroller.keys = { builder.snapshot.scrollKeys }
     scroller.reduceMotion = reduceMotion
 
     var lastSendGeneration by remember { mutableIntStateOf(configuration.sendGeneration) }

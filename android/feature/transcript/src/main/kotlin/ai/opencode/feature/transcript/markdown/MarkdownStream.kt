@@ -73,8 +73,7 @@ class MarkdownStream(
     val committedBlockCount: Int get() = committedBlocks.size
 
     /** How much of the last text [text] shares, and how many committed chars an update to it would keep. */
-    fun reuse(text: String): Pair<Int, Int> {
-        val text = OpenCodeMarkdownBlock.lineFeeds(text)
+    internal fun reuseNormalized(text: String): Pair<Int, Int> {
         val shared = SwiftText.commonPrefix(source, text)
         return shared to (units.lastOrNull { it.proofEnd <= shared }?.end ?: 0)
     }
@@ -82,9 +81,13 @@ class MarkdownStream(
     /** The blocks of [text]. [streaming] heals the live tail's last block. */
     fun update(text: String, streaming: Boolean): List<OpenCodeMarkdownBlock> {
         val text = OpenCodeMarkdownBlock.lineFeeds(text)
+        return updateNormalized(text, streaming, SwiftText.commonPrefix(source, text))
+    }
+
+    /** The store already measured the shared prefix when choosing this stream. */
+    internal fun updateNormalized(text: String, streaming: Boolean, shared: Int): List<OpenCodeMarkdownBlock> {
         costCommitted = ArrayList()
         costParsed = 0
-        val shared = SwiftText.commonPrefix(source, text)
         var keep = units.size
         while (keep > 0 && units[keep - 1].proofEnd > shared) keep--
         if (keep < units.size) {

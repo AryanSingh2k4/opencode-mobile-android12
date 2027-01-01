@@ -68,7 +68,8 @@ fun rememberFrameDurationSeconds(): Double {
 fun rememberReduceMotion(): Boolean {
     val context = LocalContext.current
     val reduce = remember(context) { ReduceMotionSetting.state(context) }
-    return reduce.value
+    val preference = rememberMotionPreference()
+    return reduce.value || preference.value
 }
 
 /**
@@ -98,4 +99,31 @@ private object ReduceMotionSetting {
 
     private fun read(resolver: ContentResolver): Boolean =
         Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+}
+
+/** One app-wide preference. System accessibility settings always take precedence. */
+class MotionPreference internal constructor(context: Context) {
+    private val prefs = context.getSharedPreferences("motion", Context.MODE_PRIVATE)
+    private val enabled = mutableStateOf(prefs.getBoolean("reduce", false))
+    var value: Boolean
+        get() = enabled.value
+        set(value) {
+            enabled.value = value
+            prefs.edit().putBoolean("reduce", value).apply()
+        }
+}
+
+private var motionApp: Context? = null
+private var motionPreference: MotionPreference? = null
+
+@Composable
+fun rememberMotionPreference(): MotionPreference {
+    val app = LocalContext.current.applicationContext
+    return remember(app) {
+        if (motionApp !== app) {
+            motionApp = app
+            motionPreference = MotionPreference(app)
+        }
+        checkNotNull(motionPreference)
+    }
 }

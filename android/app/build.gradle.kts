@@ -40,6 +40,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        create("m31") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            applicationIdSuffix = ".m31fast"
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+        }
         create("benchmark") {
             initWith(getByName("release"))
             matchingFallbacks += "release"

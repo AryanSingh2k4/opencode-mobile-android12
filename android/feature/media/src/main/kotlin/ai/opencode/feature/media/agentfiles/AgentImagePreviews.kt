@@ -162,7 +162,8 @@ class AgentImagePreviews(
      */
     var onLayoutChange: ((AgentImageKey) -> Unit)? = null
 
-    private val images = object : LruCache<String, Bitmap>(96 * 1024 * 1024) {
+    private val cacheBytes = (Runtime.getRuntime().maxMemory() / 8).coerceIn(4L shl 20, 48L shl 20).toInt()
+    private val images = object : LruCache<String, Bitmap>(cacheBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     /** Pixels on screen now: the cache may let go of anything else. */

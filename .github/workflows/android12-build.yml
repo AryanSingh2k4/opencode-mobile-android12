@@ -104,6 +104,8 @@ jobs:
         id: lint
 
       - name: Unit tests
+        env:
+          MARKDOWN_STREAM_COST: "1"
         run: ./gradlew -I "$RUNNER_TEMP/mirror.gradle" testDebugUnitTest --continue
         continue-on-error: true
         id: tests
@@ -128,3 +130,76 @@ jobs:
       - name: Fail if lint or tests failed
         if: steps.lint.outcome == 'failure' || steps.tests.outcome == 'failure'
         run: exit 1
+
+  optimized:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OC_VERSION_NAME: 0.9.20
+      OC_VERSION_CODE: 2110
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - id: stamp
+        run: echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+        working-directory: .
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install the SDK platform and build tools
+        run: yes | sdkmanager "platforms;android-37.1" "build-tools;37.0.0" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Translations
+        run: python3 scripts/translations.py all
+
+      - name: Use Google's Maven Central mirror on hosted runners
+        run: |
+          cat > "$RUNNER_TEMP/mirror.gradle" <<'EOF'
+          settingsEvaluated { settings ->
+              settings.dependencyResolutionManagement.repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+                  if (repo.url.host == 'repo.maven.apache.org') {
+                      repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+                  }
+              }
+          }
+          EOF
+
+
+      - name: Build optimized ARM64 APK
+        run: ./gradlew -I "$RUNNER_TEMP/mirror.gradle" :app:assembleM31 -Popencode.samsungM31Arm64Only=true --stacktrace
+
+      - name: Verify optimized package and profile
+        run: |
+          apk=app/build/outputs/apk/m31/app-m31.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='ai.opencode.mobilecode.m31fast'" "$RUNNER_TEMP/badging"
+          grep -F "application-label:'OpenCode M31 Fast'" "$RUNNER_TEMP/badging"
+          grep -F "sdkVersion:'31'" "$RUNNER_TEMP/badging"
+          grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/badging"
+          if grep -q application-debuggable "$RUNNER_TEMP/badging"; then exit 1; fi
+          test -s app/build/outputs/mapping/m31/mapping.txt
+          unzip -p "$apk" assets/dexopt/baseline.prof > "$RUNNER_TEMP/profile"
+          test -s "$RUNNER_TEMP/profile"
+          cp "$apk" "../opencode-m31-fast-${{ steps.stamp.outputs.sha }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencode-m31-fast-${{ steps.stamp.outputs.sha }}
+          path: opencode-m31-fast-${{ steps.stamp.outputs.sha }}.apk
+          retention-days: 30
