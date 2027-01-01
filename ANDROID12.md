@@ -32,3 +32,9 @@ It's the only workflow meant to run in this fork; upstream's `ci.yml` needs a Bl
 ## Not verified
 
 The v0.9.20-based APK still needs a physical-device test. The earlier pre-v0.9.0 M31 APK was tested by the user, who reported that the app launches and most main features work, but performance is slow. This rebuild may behave differently. Sending voice as audio still uses the microphone recording path and depends on recognizer support for audio input. Voice calls, push notifications, and less-used paths have not been exhaustively verified.
+
+## Optimized M31 build
+
+OpenCode M31 Fast uses a separate application ID, `ai.opencode.mobilecode.m31fast`, to keep the debug installation intact. Pair it separately. It uses release optimizations, R8 resource shrinking and the runner's temporary debug key. For repeat upgrades, sign with a persistent private key. Build from android with `./gradlew :app:assembleM31 -Popencode.samsungM31Arm64Only=true`.
+
+Appearance → Reduce motion follows the app's existing reduced-motion paths. System animation removal continues to take priority. The agent preview and diagram caches are limited to one eighth and one sixteenth of the app heap respectively, with a 4 MiB floor each and ceilings of 48 and 24 MiB. Visible previews can remain pinned. The additional baseline profile rules are hand-authored. Measure startup, long transcript scrolling and typing while streaming on a physical M31 before making speed claims.

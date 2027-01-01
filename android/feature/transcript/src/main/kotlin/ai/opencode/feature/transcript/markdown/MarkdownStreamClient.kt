@@ -89,21 +89,21 @@ class MarkdownStreamStore(
         synchronized(lock) { parts[partID]?.slots?.maxByOrNull { it.lastUse }?.stream?.cost }
 
     fun blocks(partID: String, text: String, streaming: Boolean): List<OpenCodeMarkdownBlock> {
-        class Found(val streams: List<MarkdownStream>, val generations: List<Int>, val hit: List<OpenCodeMarkdownBlock>?)
+        class Found(val streams: List<MarkdownStream>, val generations: List<Int>)
         val found = synchronized(lock) {
             clock++
             val part = parts.getOrPut(partID) { Part() }
             part.lastUse = clock
-            val hit = part.recent.firstOrNull { it.streaming == streaming && it.text == text }
-            Found(part.slots.map { it.stream }, part.slots.map { it.generation }, hit?.blocks)
+            part.recent.firstOrNull { it.streaming == streaming && it.text == text }?.let { return it.blocks }
+            Found(part.slots.map { it.stream }, part.slots.map { it.generation })
         }
-        found.hit?.let { return it }
+        val normalized = OpenCodeMarkdownBlock.lineFeeds(text)
         // The stream whose committed units this text keeps, or one it extends.
         var best: Int? = null
         var bestCommitted = 0
         var bestShared = 0
         for ((index, stream) in found.streams.withIndex()) {
-            val (shared, committed) = stream.reuse(text)
+            val (shared, committed) = stream.reuseNormalized(normalized)
             if (committed <= 0 && shared != stream.text.length) continue
             if (best == null || committed > bestCommitted || (committed == bestCommitted && shared > bestShared)) {
                 best = index
@@ -112,14 +112,14 @@ class MarkdownStreamStore(
             }
         }
         val stream = best?.let { found.streams[it].copy() } ?: makeStream()
-        val blocks = stream.update(text, streaming)
+        val blocks = stream.updateNormalized(normalized, streaming, bestShared)
         synchronized(lock) {
             val part = parts[partID] ?: return blocks
             clock++
             if (best != null && best < part.slots.size) {
                 // Keep the newer stream when an older text was asked for after it.
                 val stored = part.slots[best].stream.text
-                val older = text.length < stored.length && SwiftText.commonPrefix(stored, text) == text.length
+                val older = normalized.length < stored.length && stored.startsWith(normalized)
                 if (part.slots[best].generation == found.generations[best] && !older) {
                     part.slots[best].stream = stream
                     part.slots[best].generation++

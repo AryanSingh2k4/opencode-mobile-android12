@@ -56,6 +56,9 @@ data class TranscriptListSnapshot(
     val props: Map<String, RowProps>,
     val runs: Map<String, UserMessageRun>,
 ) {
+    // Scroll callbacks run repeatedly between snapshot changes. Keep one reversed key list.
+    internal val scrollKeys by lazy(LazyThreadSafetyMode.NONE) { items.asReversed().map { it.key } }
+
     companion object {
         val empty = TranscriptListSnapshot(emptyList(), emptyList(), emptyMap(), emptyMap(), emptyMap())
 
@@ -169,7 +172,10 @@ data class TranscriptListSnapshot(
                 rows[stableID]?.let(::runMember)
             }
             val runs = HashMap<String, UserMessageRun>()
-            for ((item, run) in items.zip(UserMessageRun.plan(members))) {
+            val plan = UserMessageRun.plan(members)
+            for (index in items.indices) {
+                val item = items[index]
+                val run = plan[index]
                 val stableID = (item as? TranscriptItemID.Message)?.stableID ?: continue
                 if (run != null) runs[stableID] = run
             }

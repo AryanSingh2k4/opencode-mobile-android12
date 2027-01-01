@@ -49,3 +49,11 @@ Lai/opencode/feature/composer/ComposerViewKt**;
 HPLai/opencode/feature/composer/ComposerViewKt**;->**(**)**
 Lai/opencode/feature/composer/ComposerTextInputKt**;
 HPLai/opencode/feature/composer/ComposerTextInputKt**;->**(**)**
+
+# Streaming and Android 12 activity indicators. Hand-authored hot paths.
+Lai/opencode/feature/transcript/markdown/MarkdownStreamStore;
+HPLai/opencode/feature/transcript/markdown/MarkdownStreamStore;->blocks(**)**
+Lai/opencode/feature/transcript/markdown/MarkdownStream;
+HPLai/opencode/feature/transcript/markdown/MarkdownStream;->updateNormalized*(**)**
+Lai/opencode/feature/session/agentactivity/AgentActivityOrb;
+HPLai/opencode/feature/session/agentactivity/AgentActivityOrb;->drawStillDots(**)**

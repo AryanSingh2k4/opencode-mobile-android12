@@ -20,6 +20,15 @@ import org.junit.Test
 class MarkdownStreamTests {
     @get:Rule val isolation = TestIsolationRule()
 
+    @Test fun storeReusesNormalizedPrefixAcrossLineEndingsAndRewrites() {
+        val store = MarkdownStreamStore()
+        for (text in listOf("First\r\n\r\nNext", "First\n\nNext line", "First\r\n\r\nChanged", "Other")) {
+            val blocks = store.blocks("a", text, true)
+            assertEquals(MarkdownStream().update(text, true), blocks)
+            assertTrue(blocks === store.blocks("a", text, true))
+        }
+    }
+
     // Equivalence with a full parse
 
     @Test fun streamingEqualsAFullParseAtEveryBoundary() {

@@ -83,7 +83,8 @@ class MermaidRenderer private constructor() {
     private val running = HashMap<MermaidCacheKey, Deferred<MermaidDiagram>>()
     /** Renders (and drawings) wait for the one before them. */
     private val queue = Mutex()
-    private val images = object : LruCache<String, Bitmap>(64 * 1024 * 1024) {
+    private val cacheBytes = (Runtime.getRuntime().maxMemory() / 16).coerceIn(4L shl 20, 24L shl 20).toInt()
+    private val images = object : LruCache<String, Bitmap>(cacheBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
