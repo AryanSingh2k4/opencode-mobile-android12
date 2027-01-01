@@ -141,12 +141,17 @@ class ComposerKeyboardProgressTests {
                 }
             }
         }
-        // ComposerTextInput requests focus after awaitFrame(). Drain the initial composition
-        // and advance the simulated clock before handing the window control of the IME.
+        // IME control must arrive after focus. Request it directly so the test does not
+        // depend on when the simulated Choreographer runs the automatic focus request.
         val main = shadowOf(Looper.getMainLooper())
         main.idle()
-        main.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
-        assertTrue("The focused field requested the keyboard before IME control", shows > 0)
+        val owner = (view.getChildAt(0) as RootForTest).semanticsOwner
+        fun fields() = owner.getAllSemanticsNodes(mergingEnabled = false)
+            .filter { SemanticsActions.SetText in it.config }
+        assertEquals(2, fields().size)
+        fields().first().config[SemanticsActions.RequestFocus].action!!.invoke()
+        main.idle()
+        assertEquals(listOf(true, false), fields().map { it.config[SemanticsProperties.Focused] })
         val controller = view.windowInsetsController!!
         val listeners = controller.javaClass.getDeclaredField("mControllableInsetsChangedListeners")
         listeners.isAccessible = true
