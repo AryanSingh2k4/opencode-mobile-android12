@@ -1,0 +1,30 @@
+name: Publish verified M31 APK
+on:
+  push:
+    branches: [publish-m31-0920]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53109151236
+          name: opencode-m31-fast-9cb5e3c
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          apk=opencode-m31-fast-9cb5e3c.apk
+          echo "ca161fc90ca446eddd8c4409f4441fa73fc591a5bb6c98b7e07d6354452d720a  $apk" > "$apk.sha256"
+          sha256sum -c "$apk.sha256"
+          gh release create v0.9.20-M31-Fast --target 9cb5e3c86f7b69f615d2018522309dc98f413e4b --title "OpenCode M31 Fast v0.9.20" "$apk" "$apk.sha256" --notes 'Unofficial Android 12+ ARM64 build for Samsung Galaxy M31. Download the APK below. It installs alongside earlier M31 builds and requires separate pairing.
+
+          Includes R8 optimization, smaller image caches, scrolling and streaming improvements and a Reduce motion switch under Appearance.
+
+          **Signing** — This non-debuggable APK uses a temporary GitHub Actions debug key. Future builds signed with another key cannot update it in place.
+
+          [Automated checks](https://github.com/AryanSingh2k4/opencode-mobile-android12/actions/runs/53109151236) passed with 4,124 tests passed and two live-server tests skipped. Physical M31 testing is pending.'
